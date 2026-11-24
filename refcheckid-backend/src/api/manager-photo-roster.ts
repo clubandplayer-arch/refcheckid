@@ -11,6 +11,51 @@ import type {
   PhotoApproval,
   SeasonRegistrationPhoto,
 } from '../domain/index.js';
+
+const publicRejectionReasons = new Map([
+  ['face_not_visible', 'Volto non visibile'],
+  ['document_mismatch', 'Documento non coerente'],
+  ['quality_issue', 'Qualità immagine insufficiente'],
+  ['duplicate_or_wrong_subject', 'Soggetto errato o duplicato'],
+]);
+
+function lastFederationDecision(
+  approvals: readonly PhotoApproval[],
+  federationId: string | undefined,
+  seasonId: string,
+) {
+  if (!federationId) return null;
+
+  let latest: { status: 'approved' | 'rejected'; decidedAt: string; reasonCode: string | null } | null = null;
+  let latestTime = -Infinity;
+  for (const approval of approvals) {
+    const { status, decidedAt, decisionReasonCode } = approval;
+    if (
+      approval.federationId !== federationId ||
+      approval.seasonId !== seasonId ||
+      approval.deletedAt !== null ||
+      (status !== 'approved' && status !== 'rejected') ||
+      decisionReasonCode === 'duplicate_request' ||
+      decidedAt === null
+    ) continue;
+
+    const time = Date.parse(decidedAt);
+    if (!Number.isFinite(time) || time <= latestTime) continue;
+    latestTime = time;
+    latest = { status, decidedAt, reasonCode: decisionReasonCode };
+  }
+  if (!latest) return null;
+
+  const code = latest.status === 'rejected' ? latest.reasonCode : null;
+  const reasonText = code === null ? null : (publicRejectionReasons.get(code) ?? null);
+  return {
+    status: latest.status,
+    decidedAt: latest.decidedAt,
+    reasonCode: reasonText === null ? null : code,
+    reasonText,
+  };
+}
+
 /** Two bounded metadata calls (players/staff) replace one command request per athlete. */
 export async function managerPhotoRoster(app: ApplicationContainer, request: ApiRequest) {
   const clubId = request.params.id!;
@@ -37,10 +82,12 @@ export async function managerPhotoRoster(app: ApplicationContainer, request: Api
       throw new PlatformError(403, 'Tesseramento fuori competenza.');
     registrations.push({
       id,
+      season: registration.season,
       subjectId: player?.playerId ?? staff!.staffMemberId,
       kind: player ? 'athlete' : 'staff_member',
     });
   }
+  const club = ids.length ? await app.repositories.clubs.findById(clubId) : null;
   async function many<T>(repository: string, key: string, values: string[]): Promise<readonly T[]> {
     if (!values.length) return [];
     return app.store.findMany
@@ -75,8 +122,9 @@ export async function managerPhotoRoster(app: ApplicationContainer, request: Api
       global = globals.find((g) => g.photoSubjectId === subject?.id),
       history = versions.filter((v) => v.globalOfficialPhotoId === global?.id),
       photo = seasonPhotos.find((p) => p.registrationId === reg.id && p.deletedAt === null);
-    const pending = approvals
-      .filter((a) => a.registrationId === reg.id && a.status === 'pending' && a.deletedAt === null)
+    const registrationApprovals = approvals.filter((approval) => approval.registrationId === reg.id);
+    const pending = registrationApprovals
+      .filter((a) => a.status === 'pending' && a.deletedAt === null)
       .sort((a, b) => b.requestedAt.localeCompare(a.requestedAt))[0];
     return {
       registrationId: reg.id,
@@ -93,6 +141,7 @@ export async function managerPhotoRoster(app: ApplicationContainer, request: Api
       currentPhotoUrl: photo ? signedPhotoContentUrl(photo.effectiveVersionId, 'thumb_320') : null,
       proposedPhotoUrl: pending ? signedPhotoContentUrl(pending.photoVersionId, 'thumb_320') : null,
       requiresReplacementReason: !!global?.currentVersionId && requiresAnnualPhotoReason(history),
+      lastFederationDecision: lastFederationDecision(registrationApprovals, club?.federationId, reg.season),
     };
   });
   return json(200, { items });

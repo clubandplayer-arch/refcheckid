@@ -188,8 +188,16 @@ it('serves legacy referee navigation with real read-only SQL and no global comma
 it('reads manager photo metadata in one bounded read-only request without loading a 4000-person registry',async()=>{
  const {db,store}=await setup(),{createApplicationContainer}=await import('../src/config/application-container.js'),{createRestApiRouter}=await import('../src/api/router.js');
  const app=createApplicationContainer({store,seedDemo:false}),clubId='61000000-0000-4000-8000-000000009999',registrationId='61000000-0000-4000-8000-000000000001',subjectId='62000000-0000-4000-8000-000000000001',globalId='63000000-0000-4000-8000-000000000001',versionId='64000000-0000-4000-8000-000000000002';
- await db.exec(`INSERT INTO refcheckid.entities(repository,id,document) SELECT 'player_registrations','61000000-0000-4000-8000-'||lpad(n::text,12,'0'),jsonb_build_object('id','61000000-0000-4000-8000-'||lpad(n::text,12,'0'),'playerId','65000000-0000-4000-8000-'||lpad(n::text,12,'0'),'clubId',CASE WHEN n=1 THEN '${clubId}' ELSE 'foreign-club' END,'deletedAt',NULL) FROM generate_series(1,4000)n`);
+ const federationId = '67000000-0000-4000-8000-000000000001';
+ const decidedAt = '2026-06-01T10:00:00Z';
+ await db.exec(`INSERT INTO refcheckid.entities(repository,id,document) SELECT 'player_registrations','61000000-0000-4000-8000-'||lpad(n::text,12,'0'),jsonb_build_object('id','61000000-0000-4000-8000-'||lpad(n::text,12,'0'),'playerId','65000000-0000-4000-8000-'||lpad(n::text,12,'0'),'clubId',CASE WHEN n=1 THEN '${clubId}' ELSE 'foreign-club' END,'season','2026','deletedAt',NULL) FROM generate_series(1,4000)n`);
  await store.transaction(async()=>{
+  await store.put('clubs', { id: clubId, federationId, deletedAt: null });
+  await store.put('photo_approvals', {
+   id: '68000000-0000-4000-8000-000000000001',
+   registrationId, federationId, seasonId: '2026', decidedAt, deletedAt: null,
+   status: 'rejected', decisionReasonCode: 'face_not_visible', decisionNotes: 'Private review notes',
+  });
   await store.put('photo_subjects',{id:subjectId,dedupeKeyHash:'athlete:65000000-0000-4000-8000-000000000001'});
   await store.put('global_official_photos',{id:globalId,photoSubjectId:subjectId,currentVersionId:versionId});
   await store.put('photo_versions',{id:'64000000-0000-4000-8000-000000000001',globalOfficialPhotoId:globalId,versionNumber:1,activatedAt:'2020-01-01T00:00:00Z'});
@@ -198,6 +206,10 @@ it('reads manager photo metadata in one bounded read-only request without loadin
  });
  const query=vi.spyOn(db,'query'),router=createRestApiRouter(app),response=await router.handle({method:'GET',path:`/api/v1/platform/club-photo-roster/${clubId}`,query:{registrations:registrationId},headers:{},auth:{actorId:clubId,roles:['manager'],clubIds:[clubId]}});
  expect(response.status).toBe(200);expect(response.body).toMatchObject({items:[{registrationId,status:'active',requiresReplacementReason:true}]});
+ expect(response.body).toMatchObject({
+  items: [{ lastFederationDecision: { status: 'rejected', decidedAt, reasonCode: 'face_not_visible', reasonText: 'Volto non visibile' } }],
+ });
+ expect(JSON.stringify(response.body)).not.toContain('Private review notes');
  expect(query.mock.calls.some(([sql])=>sql==='BEGIN READ ONLY')).toBe(true);expect(query.mock.calls.some(([sql])=>sql.includes('pg_advisory_xact_lock'))).toBe(false);
  expect(query.mock.calls.some(([sql])=>sql==='SELECT document FROM refcheckid.entities WHERE repository=$1 ORDER BY ordinal')).toBe(false);
  expect(query.mock.calls.filter(([sql])=>sql.startsWith('SELECT')).length).toBeLessThanOrEqual(8);

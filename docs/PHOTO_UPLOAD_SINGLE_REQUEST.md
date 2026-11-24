@@ -16,6 +16,10 @@ Quando si decide una richiesta, eventuali doppioni pendenti preesistenti per lo 
 
 `GET /api/v1/platform/club-photo-roster/:id?registrations=UUID,UUID` è riservato al dirigente del club richiesto e usa una transazione di sola lettura. Verifica ogni tesseramento prima di restituire metadati o URL firmati. Non consente di leggere altre società o di cercare persone per nominativo. Gli URL delle miniature sono temporanei e lo storage resta privato.
 
+Ogni elemento include `lastFederationDecision`. Il valore è `null` in assenza di una decisione definitiva visibile per quel tesseramento, stagione e federazione. Altrimenti contiene `status` (`approved` o `rejected`), `decidedAt` (timestamp), `reasonCode` e `reasonText`. I campi del motivo sono valorizzati per i codici di rifiuto pubblicabili e valgono `null` negli altri casi. Il testo è la descrizione italiana del codice e può essere mostrato al dirigente.
+
+Una nuova richiesta pendente continua a comparire nei campi esistenti. La decisione precedente resta disponibile in `lastFederationDecision`. L'annullamento tecnico dei doppioni viene escluso dalla selezione. Se anche un solo tesseramento è fuori ambito, l'intera richiesta restituisce HTTP 403.
+
 ## Loghi
 
 Nell'area dirigente il logo club occupa l'intestazione principale (80 px su telefono, 96 px su schermi più ampi). Il logo federale compare in una fascia separata, allineato a destra, con il nome e la dicitura **Federazione di appartenenza** (64/80 px). Non sono più affiancati come se fossero un unico marchio.
