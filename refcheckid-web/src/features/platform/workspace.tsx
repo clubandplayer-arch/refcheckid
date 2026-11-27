@@ -50,6 +50,8 @@ interface Club {
 interface FixtureView extends Fixture {
   homeName: string;
   awayName: string;
+  homeClubId: string | null;
+  awayClubId: string | null;
   summary: GameSummary | null;
 }
 const tabs = [
@@ -80,6 +82,9 @@ export function OrganizationWorkspace() {
       activationPath: string;
       expiresAt: string;
     } | null>(null);
+  const [chosenFixture, setChosenFixture] = useState<FixtureView | null>(null);
+  const [inviteClub, setInviteClub] = useState<{ id: string; name: string } | null>(null);
+  const [fixtureSearch, setFixtureSearch] = useState("");
   const [inviteRole, setInviteRole] = useState("");
   const [recipient, setRecipient] = useState("");
   const [competitionSearch, setCompetitionSearch] = useState(""),
@@ -135,6 +140,7 @@ export function OrganizationWorkspace() {
     competitions.data?.items.find((c) => c.id === competitionId) ??
     competitions.data?.items[0];
   const compId = selectedCompetition?.id ?? "";
+  const selectedFixture = chosenFixture?.competitionId === compId ? chosenFixture : null;
   const ownCompetition = selectedCompetition?.organizationId === orgId;
   const memberships =
     context.data?.memberships.filter((m) => m.organizationId === orgId) ?? [];
@@ -185,10 +191,10 @@ export function OrganizationWorkspace() {
           ...(can("designate") ? (["appointments"] as const) : []),
         ];
   const fixtures = useQuery({
-    queryKey: ["platform", "fixtures", compId, cursor, session?.user.id],
+    queryKey: ["platform", "fixtures", compId, cursor, fixtureSearch, session?.user.id],
     queryFn: () =>
       platformGet<Page<FixtureView>>(
-        `fixtures?${params({ competitionId: compId, cursor })}`,
+        `fixtures?${params({ competitionId: compId, cursor, search: fixtureSearch })}`,
       ),
     enabled:
       !!compId && ["Calendario", "Designazioni", "Risultati"].includes(tab),
@@ -219,6 +225,7 @@ export function OrganizationWorkspace() {
     setError("");
     setNotice("");
     setRecipient("");
+    setFixtureSearch("");
   }, [orgId, currentUnit?.id, tab]);
   useEffect(() => {
     setTab("Struttura");
@@ -226,6 +233,8 @@ export function OrganizationWorkspace() {
     setCompetitionSearch("");
     setCompetitionCursor(null);
     setInviteRole("");
+    setInviteClub(null);
+    setChosenFixture(null);
     setInvite(null);
   }, [orgId, currentUnit?.id]);
   const remote = (kind: string) => `entities/${kind}?${params(scope)}`;
@@ -272,6 +281,8 @@ export function OrganizationWorkspace() {
         value={compId}
         onChange={(event) => {
           setCompetitionId(event.target.value);
+          setChosenFixture(null);
+          setInviteClub(null);
           setCursors([null]);
         }}
       >
@@ -327,7 +338,7 @@ export function OrganizationWorkspace() {
           { tab: "Designazioni", title: "Assegna l’arbitro alla gara", help: "Apri il campionato delegato, scegli la gara e invia l’incarico. L’arbitro dovrà accettarlo." },
         ]
       : [
-          { tab: "Calendario", title: "Scegli una gara", help: "Seleziona il campionato e annota le due squadre della partita da preparare." },
+          { tab: "Calendario", title: "Scegli una gara", help: "Nel calendario premi Scegli questa gara sulla partita da preparare." },
           { tab: "Operatori e inviti", title: "Invita i dirigenti", help: "Invita un referente per la società di casa e uno per quella ospite. Prepareranno le distinte." },
           { tab: "Deleghe", title: "Collega l’ente arbitrale", help: "Autorizza la sezione arbitrale a designare gli arbitri per il campionato." },
         ];
@@ -443,6 +454,12 @@ export function OrganizationWorkspace() {
                   </li>
                 ))}
               </ol>
+              {selectedFixture ? (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+                  <p><strong>Gara scelta</strong> · {selectedFixture.homeName} – {selectedFixture.awayName} · {selectedFixture.externalCode}</p>
+                  <button type="button" className="text-primary underline" onClick={() => setTab("Calendario")}>Cambia gara</button>
+                </div>
+              ) : null}
             </Card>
           ) : null}
           <div className="flex flex-wrap gap-2">
@@ -525,7 +542,24 @@ export function OrganizationWorkspace() {
                   ? "Scegli il ruolo Arbitro e seleziona la sua anagrafica. Dopo aver generato l’invito, consegna il link all’arbitro."
                   : "Per dare accesso alle distinte, scegli Dirigente società e seleziona il club. Dopo aver generato l’invito, consegna il link al referente."}
               </p>
+              {selectedFixture && ownCompetition && rootAdmin ? (
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: selectedFixture.homeClubId, name: selectedFixture.homeName, side: "casa" },
+                    { id: selectedFixture.awayClubId, name: selectedFixture.awayName, side: "ospite" },
+                  ].map(({ id, name, side }) => id ? (
+                    <Button key={side} type="button" aria-pressed={inviteClub?.id === id} onClick={() => {
+                      setInviteClub({ id, name });
+                      setInviteRole("club_manager");
+                      setInvite(null);
+                    }}>
+                      Invita dirigente {side} · {name}
+                    </Button>
+                  ) : null)}
+                </div>
+              ) : null}
               <ActionForm
+                key={inviteClub?.id ?? "manual"}
                 title="Crea un invito personale"
                 button="Genera invito personale"
                 fields={[
@@ -555,8 +589,9 @@ export function OrganizationWorkspace() {
                   ...(inviteRole === "club_manager" ? [{
                     key: "clubId",
                     label: "Società del dirigente",
-                    remote: remote("clubs"),
-                    valueKey: "clubId",
+                    ...(inviteClub && selectedFixture
+                      ? { options: [inviteClub], value: inviteClub.id }
+                      : { remote: remote("clubs"), valueKey: "clubId" }),
                     emptyMessage: "Nessuna società in questa struttura. Verifica di aver selezionato quella in cui hai importato le società.",
                   }] : []),
                   ...(inviteRole && !["referee", "club_manager"].includes(inviteRole) ? [{
@@ -573,7 +608,7 @@ export function OrganizationWorkspace() {
                     expiresAt: string;
                   };
                   setInvite(result);
-                  setInviteRole("");
+                  if (!inviteClub) setInviteRole("");
                 }}
               />
               {invite ? (
@@ -594,6 +629,9 @@ export function OrganizationWorkspace() {
                     Il link è mostrato solo ora; non è stata inviata un’email.
                   </p>
                 </div>
+              ) : null}
+              {selectedFixture && ownCompetition && offeredTabs.includes("Deleghe") ? (
+                <Button type="button" onClick={() => setTab("Deleghe")}>Continua: collega l’ente arbitrale</Button>
               ) : null}
               {rootAdmin ? (
                 <Records
@@ -861,6 +899,17 @@ export function OrganizationWorkspace() {
           {tab === "Calendario" || tab === "Risultati" ? (
             <Card className="space-y-4">
               {selectCompetition}
+              {tab === "Calendario" && compId ? (
+                <label className="block text-sm">
+                  Cerca una gara per codice
+                  <input className="mt-1 w-full rounded-lg border p-2" value={fixtureSearch}
+                    onChange={(event) => {
+                      setFixtureSearch(event.target.value);
+                      setCursors([null]);
+                    }}
+                  />
+                </label>
+              ) : null}
               {tab === "Risultati" ? (
                 <p className="text-sm">
                   Aggiornamento ogni 10 secondi quando sei connesso. Il
@@ -881,6 +930,24 @@ export function OrganizationWorkspace() {
                     {f.venue} · Giornata {f.round}
                     {f.cancelled ? " · Annullata" : ""}
                   </p>
+                  {tab === "Calendario" && !f.cancelled ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Button type="button" aria-pressed={selectedFixture?.id === f.id} onClick={() => {
+                        setChosenFixture(f);
+                        setInviteClub(null);
+                        setInviteRole("");
+                        setInvite(null);
+                      }}>
+                        {selectedFixture?.id === f.id ? "Gara selezionata" : "Scegli questa gara"}
+                      </Button>
+                      {selectedFixture?.id === f.id && ownCompetition && rootAdmin ? (
+                        <Button type="button" onClick={() => setTab("Operatori e inviti")}>Continua: invita i dirigenti</Button>
+                      ) : null}
+                      {selectedFixture?.id === f.id && offeredTabs.includes("Designazioni") ? (
+                        <Button type="button" onClick={() => setTab("Designazioni")}>Apri designazioni</Button>
+                      ) : null}
+                    </div>
+                  ) : null}
                   {f.summary ? (
                     <p>
                       {f.summary.homeScore} – {f.summary.awayScore} ·{" "}
@@ -1010,12 +1077,15 @@ export function OrganizationWorkspace() {
             <Card className="space-y-4">
               {selectCompetition}
               <ActionForm
+                key={selectedFixture?.id ?? compId}
                 title="Prepara una designazione"
                 fields={[
                   {
                     key: "fixtureId",
                     label: "Gara",
-                    remote: `fixtures?${params({ competitionId: compId })}`,
+                    ...(selectedFixture
+                      ? { options: [{ id: selectedFixture.id, name: `${selectedFixture.homeName} – ${selectedFixture.awayName}` }], value: selectedFixture.id }
+                      : { remote: `fixtures?${params({ competitionId: compId })}` }),
                   },
                   {
                     key: "officialId",

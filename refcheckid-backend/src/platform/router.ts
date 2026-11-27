@@ -402,13 +402,18 @@ export function registerPlatformRoutes(app: ApplicationContainer, router: ApiRou
         ]),
       );
       const items = [];
-      for (const row of page.items)
+      for (const row of page.items) {
+        const home = await s.db.get<Team>('teams', row.homeTeamId);
+        const away = await s.db.get<Team>('teams', row.awayTeamId);
         items.push({
           ...row,
-          homeName: (await s.db.get<Team>('teams', row.homeTeamId))?.name ?? 'Casa',
-          awayName: (await s.db.get<Team>('teams', row.awayTeamId))?.name ?? 'Ospite',
+          homeName: home?.name ?? 'Casa',
+          awayName: away?.name ?? 'Ospite',
+          homeClubId: home?.clubId ?? null,
+          awayClubId: away?.clubId ?? null,
           summary: await s.db.get<GameSummary>('summaries', row.id),
         });
+      }
       return json(200, { ...page, items, serverTime: new Date().toISOString() });
     }),
   );
