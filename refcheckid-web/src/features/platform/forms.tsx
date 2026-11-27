@@ -7,6 +7,7 @@ export interface Field {
   checked?: boolean;
   onValueChange?: (value: string) => void;
   remote?: string;
+  emptyMessage?: string;
   valueKey?: string;
   key: string;
   label: string;
@@ -79,6 +80,7 @@ export function ActionForm({
               <select
                 className="w-full rounded-lg border p-2"
                 name={field.key}
+                onChange={(event) => field.onValueChange?.(event.target.value)}
                 required={!field.optional}
                 defaultChecked={
                   field.type === "checkbox" ? field.checked : undefined
@@ -158,6 +160,7 @@ export function RemoteChoice({ field }: { field: Field }) {
   const [search, setSearch] = useState(""),
     [rows, setRows] = useState<{ id: string; name: string }[]>([]),
     [cursor, setCursor] = useState<string | null>(null),
+    [loaded, setLoaded] = useState(false),
     [chosen, setChosen] = useState({ id: "", name: "" }),
     [error, setError] = useState("");
   const load = useCallback(
@@ -184,6 +187,7 @@ export function RemoteChoice({ field }: { field: Field }) {
         }));
         setRows((previous) => (append ? [...previous, ...options] : options));
         setCursor(page.nextCursor);
+        setLoaded(true);
         setError("");
       } catch (error) {
         if (active())
@@ -206,6 +210,7 @@ export function RemoteChoice({ field }: { field: Field }) {
   }, [load]);
   useEffect(() => {
     setChosen({ id: "", name: "" });
+    setLoaded(false);
   }, [field.remote]);
   return (
     <span className="block space-y-1">
@@ -214,8 +219,16 @@ export function RemoteChoice({ field }: { field: Field }) {
         className="w-full rounded border p-2"
         placeholder="Cerca per nome o codice…"
         value={search}
-        onChange={(e) => setSearch(e.target.value)}
+        onChange={(e) => {
+          setLoaded(false);
+          setSearch(e.target.value);
+        }}
       />
+      {field.emptyMessage && loaded && !error && rows.length === 0 ? (
+        <span role="status" className="block rounded bg-amber-50 p-2 text-sm text-amber-900">
+          {search.trim() ? "Nessun risultato. Prova un altro nome o cancella la ricerca." : field.emptyMessage}
+        </span>
+      ) : null}
       <select
         className="w-full rounded border p-2"
         name={field.key}

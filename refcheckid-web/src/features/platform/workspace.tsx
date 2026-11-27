@@ -80,6 +80,7 @@ export function OrganizationWorkspace() {
       activationPath: string;
       expiresAt: string;
     } | null>(null);
+  const [inviteRole, setInviteRole] = useState("");
   const [recipient, setRecipient] = useState("");
   const [competitionSearch, setCompetitionSearch] = useState(""),
     [competitionCursor, setCompetitionCursor] = useState<string | null>(null);
@@ -217,13 +218,14 @@ export function OrganizationWorkspace() {
     setCursors([null]);
     setError("");
     setNotice("");
+    setRecipient("");
   }, [orgId, currentUnit?.id, tab]);
   useEffect(() => {
     setTab("Struttura");
     setCompetitionId("");
     setCompetitionSearch("");
     setCompetitionCursor(null);
-    setRecipient("");
+    setInviteRole("");
     setInvite(null);
   }, [orgId, currentUnit?.id]);
   const remote = (kind: string) => `entities/${kind}?${params(scope)}`;
@@ -317,6 +319,19 @@ export function OrganizationWorkspace() {
     return names.join(" / ");
   };
   const nameField: Field = { key: "name", label: "Nome" };
+  const setupSteps: { tab: (typeof tabs)[number]; title: string; help: string }[] =
+    organization?.kind === "refereeing"
+      ? [
+          { tab: "Arbitri", title: "Registra gli arbitri", help: "Censisci gli arbitri nella sezione che li gestisce." },
+          { tab: "Operatori e inviti", title: "Attiva gli accessi", help: "Invita ogni arbitro e consegnagli il suo link personale." },
+          { tab: "Designazioni", title: "Assegna l’arbitro alla gara", help: "Apri il campionato delegato, scegli la gara e invia l’incarico. L’arbitro dovrà accettarlo." },
+        ]
+      : [
+          { tab: "Calendario", title: "Scegli una gara", help: "Seleziona il campionato e annota le due squadre della partita da preparare." },
+          { tab: "Operatori e inviti", title: "Invita i dirigenti", help: "Invita un referente per la società di casa e uno per quella ospite. Prepareranno le distinte." },
+          { tab: "Deleghe", title: "Collega l’ente arbitrale", help: "Autorizza la sezione arbitrale a designare gli arbitri per il campionato." },
+        ];
+  const availableSteps = setupSteps.filter((step) => offeredTabs.includes(step.tab));
   const compOptions = [
     ...new Map(
       [
@@ -408,6 +423,28 @@ export function OrganizationWorkspace() {
       ) : null}
       {enabled ? (
         <>
+          {availableSteps.length > 1 ? (
+            <Card className="space-y-3">
+              <h2 className="font-bold">
+                {organization?.kind === "refereeing" ? "Come assegnare un arbitro" : "Come preparare una gara"}
+              </h2>
+              <ol className="grid gap-3 md:grid-cols-3">
+                {availableSteps.map((step, index) => (
+                  <li key={step.tab} className="rounded-lg border p-3">
+                    <button
+                      type="button"
+                      aria-current={tab === step.tab ? "step" : undefined}
+                      className="text-left font-semibold text-primary underline"
+                      onClick={() => setTab(step.tab)}
+                    >
+                      {index + 1}. {step.title}
+                    </button>
+                    <p className="mt-1 text-sm">{step.help}</p>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          ) : null}
           <div className="flex flex-wrap gap-2">
             {offeredTabs.map((name) => (
               <button
@@ -483,8 +520,13 @@ export function OrganizationWorkspace() {
           ) : null}
           {tab === "Operatori e inviti" ? (
             <Card className="space-y-4">
+              <p className="text-sm">
+                {organization?.kind === "refereeing"
+                  ? "Scegli il ruolo Arbitro e seleziona la sua anagrafica. Dopo aver generato l’invito, consegna il link all’arbitro."
+                  : "Per dare accesso alle distinte, scegli Dirigente società e seleziona il club. Dopo aver generato l’invito, consegna il link al referente."}
+              </p>
               <ActionForm
-                title="Invita un operatore o un arbitro"
+                title="Crea un invito personale"
                 button="Genera invito personale"
                 fields={[
                   { key: "displayName", label: "Nome e cognome" },
@@ -496,31 +538,33 @@ export function OrganizationWorkspace() {
                     optional: true,
                   },
                   {
-                    key: "descendants",
-                    label: "Includi sottostrutture (per i ruoli gestionali)",
-                    type: "checkbox",
-                    optional: true,
-                  },
-                  {
                     key: "role",
                     label: "Ruolo",
+                    value: inviteRole,
+                    onValueChange: setInviteRole,
                     options: Object.entries(roleNames)
                       .filter(([role]) => rootAdmin || role === "referee")
                       .map(([id, name]) => ({ id, name })),
                   },
-                  {
+                  ...(inviteRole === "referee" ? [{
                     key: "officialId",
-                    label: "Arbitro (obbligatorio per invito arbitro)",
-                    optional: true,
+                    label: "Arbitro da invitare",
                     remote: remote("officials"),
-                  },
-                  {
+                    emptyMessage: "Nessun arbitro in questa struttura. Registralo prima nella scheda Arbitri.",
+                  }] : []),
+                  ...(inviteRole === "club_manager" ? [{
                     key: "clubId",
-                    label: "Società (obbligatoria per dirigente)",
-                    optional: true,
+                    label: "Società del dirigente",
                     remote: remote("clubs"),
                     valueKey: "clubId",
-                  },
+                    emptyMessage: "Nessuna società in questa struttura. Verifica di aver selezionato quella in cui hai importato le società.",
+                  }] : []),
+                  ...(inviteRole && !["referee", "club_manager"].includes(inviteRole) ? [{
+                    key: "descendants",
+                    label: "Includi sottostrutture",
+                    type: "checkbox" as const,
+                    optional: true,
+                  }] : []),
                 ]}
                 onSubmit={async (data) => {
                   const result = (await change("invitations", data)) as {
@@ -529,6 +573,7 @@ export function OrganizationWorkspace() {
                     expiresAt: string;
                   };
                   setInvite(result);
+                  setInviteRole("");
                 }}
               />
               {invite ? (
@@ -1042,8 +1087,9 @@ export function OrganizationWorkspace() {
           ) : null}
           {tab === "Deleghe" ? (
             <Card className="space-y-4">
+              <h2 className="font-bold">Autorizza la sezione arbitrale</h2>
+              <p className="text-sm">Scegli il campionato, l’ente arbitrale e la sezione competente. Dopo la conferma, il designatore della sezione potrà assegnare gli arbitri alle gare di questo campionato.</p>
               {selectCompetition}
-              <p>Gli enti arbitrali sono indipendenti. Seleziona un ente già registrato e la sua sezione, poi autorizzalo soltanto per questo campionato. Non ottiene accesso ai referti.</p>
               <label className="block">
                 Ente arbitrale destinatario
                 <RemoteChoice
@@ -1052,9 +1098,13 @@ export function OrganizationWorkspace() {
                     label: "Ente arbitrale destinatario",
                     remote: `directory?${params(scope)}`,
                     onValueChange: setRecipient,
+                    emptyMessage: "Nessun ente arbitrale registrato. Chiedi all’amministratore centrale di registrarlo prima di concedere la delega.",
                   }}
                 />
               </label>
+              {!recipient ? (
+                <p className="text-sm text-slate-600">Seleziona prima l’ente arbitrale per vedere le sue sezioni.</p>
+              ) : null}
               <ActionForm
                 title="Collega ente arbitrale e autorizza le designazioni"
                 fields={[

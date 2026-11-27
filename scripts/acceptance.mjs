@@ -340,8 +340,10 @@ try {
   await officialForm.locator('[name=code]').fill('BROWSER-REF');await officialForm.locator('[name=firstName]').fill('Mario');await officialForm.locator('[name=lastName]').fill('Prova');await officialForm.locator('[name=sports]').selectOption('football');
   const [officialResponse]=await Promise.all([page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/v1/platform/officials'),officialForm.getByRole('button',{name:'Salva',exact:true}).click()]);
   assert.equal(officialResponse.status(),201);const official=await officialResponse.json();
-  await page.getByRole('button',{name:'Operatori e inviti',exact:true}).click();
-  const invitationForm=form('Invita un operatore o un arbitro');await invitationForm.locator('[name=displayName]').fill('Mario Prova');await invitationForm.locator('[name=role]').selectOption('referee');
+  await page.getByRole('button',{name:/Attiva gli accessi/}).click();
+  const invitationForm=form('Crea un invito personale');
+  assert.equal(await invitationForm.locator('[name=officialId], [name=clubId]').count(),0);
+  await invitationForm.locator('[name=displayName]').fill('Mario Prova');await invitationForm.locator('[name=role]').selectOption('referee');
   await invitationForm.locator(`[name=officialId] option[value="${official.id}"]`).waitFor({state:'attached'});await invitationForm.locator('[name=officialId]').selectOption(official.id);
   await invitationForm.getByRole('button',{name:'Genera invito personale',exact:true}).click();
   const activationLink=page.locator('a[href^="/activate#"]');await activationLink.waitFor();const activationPath=await activationLink.getAttribute('href');
