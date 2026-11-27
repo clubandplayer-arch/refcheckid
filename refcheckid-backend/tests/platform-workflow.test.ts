@@ -609,6 +609,11 @@ it.each([205, 10000])(
       ).body as ImportJob;
       expect(invalid.errors).toBe(1);
       expect((await call(`imports/${invalid.id}/advance`, { action: 'commit' })).status).toBe(409);
+      const retry = await call(`imports/${invalid.id}/advance`, { action: 'revalidate' });
+      expect(retry.status).toBe(200);
+      expect(retry.body).toMatchObject({ status: 'validating', validated: 0, errors: 0, processed: 0 });
+      const checkedAgain = await call(`imports/${invalid.id}/advance`, { action: 'advance' });
+      expect(checkedAgain.body).toMatchObject({ status: 'preview', validated: 2, errors: 1, processed: 0 });
     } finally {
       await app.store.close();
     }

@@ -598,6 +598,15 @@ export class Imports extends Publication {
         );
       return this.db.update<ImportJob>('imports', id, { status: 'cancelled' });
     }
+    if (action === 'revalidate') {
+      if (job.processed || !(job.status === 'cancelled' || (job.status === 'preview' && job.errors)))
+        throw new PlatformError(409, 'Puoi ripetere la verifica solo per un’importazione annullata o con errori, senza righe applicate.');
+      return this.db.update<ImportJob>('imports', id, {
+        status: 'validating',
+        validated: 0,
+        errors: 0,
+      });
+    }
     if (action === 'commit') {
       if (job.status !== 'preview' || job.errors)
         throw new PlatformError(

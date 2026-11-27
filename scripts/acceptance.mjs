@@ -313,7 +313,7 @@ try {
   const [competitionResponse]=await Promise.all([page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname==='/api/v1/platform/competitions'),competitionForm.getByRole('button',{name:'Salva',exact:true}).click()]);
   assert.equal(competitionResponse.status(),201);const competition=await competitionResponse.json();
   await page.getByRole('button',{name:'Importazioni',exact:true}).click();
-  await page.getByLabel('Seleziona file',{exact:true}).setInputFiles({name:'societa-browser.csv',mimeType:'text/csv',buffer:Buffer.from('code;name\nBROWSER;Società importata dal browser')});
+  await page.getByLabel('Seleziona file (obbligatorio)',{exact:true}).setInputFiles({name:'societa-browser.csv',mimeType:'text/csv',buffer:Buffer.from('code;name\nBROWSER;Società importata dal browser')});
   await page.getByRole('button',{name:'Carica e prepara anteprima',exact:true}).click();
   await page.getByRole('button',{name:/Conferma importazione/}).waitFor();
   await page.getByRole('button',{name:/Conferma importazione/}).click();

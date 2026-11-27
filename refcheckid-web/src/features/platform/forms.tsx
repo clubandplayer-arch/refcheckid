@@ -71,7 +71,7 @@ export function ActionForm({
           >
             <span>
               {field.label}
-              {field.optional ? " (facoltativo)" : ""}
+              {field.optional ? " (facoltativo)" : field.type === "checkbox" ? "" : " (obbligatorio)"}
             </span>
             {field.remote ? (
               <RemoteChoice field={field} />

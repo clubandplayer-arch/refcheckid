@@ -74,6 +74,7 @@ export function ImportPanel({
     [job, setJob] = useState<ImportJob | null>(null),
     [busy, setBusy] = useState(false),
     [auto, setAuto] = useState(false),
+    [validationAttempt, setValidationAttempt] = useState(0),
     [error, setError] = useState("");
   const [mapping, setMapping] = useState<Record<string, string>>({}),
     [mappingInfo, setMappingInfo] = useState<{
@@ -106,6 +107,7 @@ export function ImportPanel({
       job?.id,
       job?.validated,
       job?.processed,
+      validationAttempt,
       cursors.at(-1),
     ],
     queryFn: () =>
@@ -243,7 +245,7 @@ export function ImportPanel({
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label>
-          Tipo di dati
+          Tipo di dati (obbligatorio)
           <select
             className="block w-full rounded-lg border p-2"
             value={kind}
@@ -266,7 +268,7 @@ export function ImportPanel({
         </label>
         {["fixtures", "appointments"].includes(kind) ? (
           <label>
-            Campionato
+            Campionato (obbligatorio)
             <select
               className="block w-full rounded-lg border p-2"
               value={comp}
@@ -285,8 +287,18 @@ export function ImportPanel({
           </label>
         ) : null}
       </div>
+      {kind === "fixtures" ? (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm">
+          <p className="font-semibold">Prima di caricare il calendario</p>
+          <ol className="ml-5 list-decimal space-y-1">
+            <li>In <strong>Campionati</strong>, crea o seleziona il girone.</li>
+            <li>Usa <strong>Iscrivi una squadra al campionato</strong> per ogni squadra del file. Controlla che compaiano tutte in <strong>Squadre iscritte al campionato</strong>.</li>
+            <li>Torna qui, scegli lo stesso campionato e carica il file.</li>
+          </ol>
+        </div>
+      ) : null}
       <label className="block">
-        Seleziona file
+        Seleziona file (obbligatorio)
         <input
           className="block w-full rounded-lg border p-2"
           type="file"
@@ -423,6 +435,31 @@ export function ImportPanel({
                 Annulla importazione
               </Button>
             ) : null}
+            {job.status === "cancelled" || (job.status === "preview" && job.errors > 0) ? (
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  setError("");
+                  try {
+                    const updated = await platformPost<ImportJob>(`imports/${job.id}/advance`, {
+                      action: "revalidate",
+                    });
+                    setCursors([null]);
+                    setValidationAttempt((attempt) => attempt + 1);
+                    setJob(updated);
+                    setAuto(true);
+                  } catch (error) {
+                    setError(error instanceof Error ? error.message : "Verifica non riuscita.");
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Ripeti verifica
+              </Button>
+            ) : null}
             {job.errors > 0 ? (
               <Button
                 type="button"
@@ -440,7 +477,7 @@ export function ImportPanel({
                         );
                     cursor = page.nextCursor;
                   } while (cursor);
-                  download(`errori-${job.filename}.csv`, lines.join("\r\n"));
+                  download(`errori-${job.filename.replace(/\.(csv|xlsx)$/i, "")}.csv`, lines.join("\r\n"));
                 }}
               >
                 Scarica rapporto errori
