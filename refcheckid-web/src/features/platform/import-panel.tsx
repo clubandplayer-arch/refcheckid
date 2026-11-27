@@ -221,7 +221,21 @@ export function ImportPanel({
           : [];
   return (
     <Card className="space-y-4">
-      <h2 className="text-xl font-bold">Importazione guidata</h2>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-xl font-bold">Importazione guidata</h2>
+        <Button
+          type="button"
+          disabled={!columns.length}
+          onClick={() =>
+            download(
+              `modello-${kind}.csv`,
+              [...columns, ...optionalColumns].map(csvCell).join(";") + "\r\n",
+            )
+          }
+        >
+          Scarica modello CSV
+        </Button>
+      </div>
       <p className="text-sm">
         CSV UTF-8 o Excel XLSX, un foglio, massimo 5 MB e 10.000 righe.
         L’anteprima non modifica le anagrafiche. Conferma solo dopo la
@@ -271,29 +285,6 @@ export function ImportPanel({
           </label>
         ) : null}
       </div>
-      <Button
-        type="button"
-        disabled={!columns.length}
-        onClick={() =>
-          download(
-            `modello-${kind}.csv`,
-            [...columns, ...optionalColumns].map(csvCell).join(";") + "\r\n",
-          )
-        }
-      >
-        Scarica modello CSV
-      </Button>
-      <p className="text-xs text-slate-600">
-        Campi obbligatori:{" "}
-        {columns.map((key) => labels[key] ?? key).join(" · ")}. Campi
-        facoltativi: {optionalColumns.join(", ") || "nessuno"}. team_code
-        assegna direttamente alla rosa; status accetta active, suspended, ended.
-        existing_club_id / existing_person_id si usano solo per collegare dati
-        storici già presenti, senza cambiare i loro identificativi. Discipline:
-        usa i codici del catalogo qui sotto. Incarichi arbitrali: principal,
-        assistant, table. Date gara: ad esempio 2026-12-01T15:00:00+01:00.
-      </p>
-      <details className="rounded border p-3 text-sm"><summary>Catalogo discipline e codici per importazione ({sportCatalog.length})</summary><ul className="mt-2 space-y-1">{sportCatalog.map(sport=><li key={sport.id}>{sport.name}: <code>{sport.id}</code></li>)}</ul></details>
       <label className="block">
         Seleziona file
         <input
@@ -358,6 +349,17 @@ export function ImportPanel({
           {error}
         </p>
       ) : null}
+      <p className="text-xs text-slate-600">
+        Campi obbligatori:{" "}
+        {columns.map((key) => labels[key] ?? key).join(" · ")}. Campi
+        facoltativi: {optionalColumns.join(", ") || "nessuno"}. team_code
+        assegna direttamente alla rosa; status accetta active, suspended, ended.
+        existing_club_id / existing_person_id si usano solo per collegare dati
+        storici già presenti, senza cambiare i loro identificativi. Discipline:
+        usa i codici del catalogo qui sotto. Incarichi arbitrali: principal,
+        assistant, table. Date gara: ad esempio 2026-12-01T15:00:00+01:00.
+      </p>
+      <details className="rounded border p-3 text-sm"><summary>Catalogo discipline e codici per importazione ({sportCatalog.length})</summary><ul className="mt-2 space-y-1">{sportCatalog.map(sport=><li key={sport.id}>{sport.name}: <code>{sport.id}</code></li>)}</ul></details>
       {job ? (
         <section className="space-y-3 rounded-lg border p-3">
           <h3 className="font-bold">{job.filename}</h3>
@@ -370,76 +372,81 @@ export function ImportPanel({
             dall’ultimo blocco salvato. I blocchi già applicati restano indicati
             nel rapporto.
           </p>
-          {["validating", "running"].includes(job.status) ? (
-            <Button type="button" onClick={() => setAuto(!auto)}>
-              {auto ? "Pausa elaborazione" : "Riprendi elaborazione"}
-            </Button>
-          ) : null}
-          {job.status === "preview" ? (
-            <Button
-              type="button"
-              disabled={job.errors > 0 || busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  setJob(
-                    await platformPost<ImportJob>(`imports/${job.id}/advance`, {
-                      action: "commit",
-                    }),
-                  );
-                  setAuto(true);
-                } catch (e) {
-                  setError(
-                    e instanceof Error ? e.message : "Conferma non riuscita.",
-                  );
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              Conferma importazione
-            </Button>
-          ) : null}
-          {!job.processed &&
-          job.status !== "completed" &&
-          job.status !== "cancelled" ? (
-            <Button
-              type="button"
-              onClick={() => {
-                setAuto(false);
-                void platformPost<ImportJob>(`imports/${job.id}/advance`, {
-                  action: "cancel",
-                })
-                  .then(setJob)
-                  .catch((e) => setError(e.message));
-              }}
-            >
-              Annulla prima dell’applicazione
-            </Button>
-          ) : null}
-          {job.errors > 0 ? (
-            <Button
-              type="button"
-              onClick={async () => {
-                let cursor: string | null = null;
-                const lines = ["riga;errori"];
-                do {
-                  const page: Page<ImportRow> = await platformGet<
-                    Page<ImportRow>
-                  >(`imports/${job.id}/rows?${params({ cursor })}`);
-                  for (const row of page.items)
-                    if (row.errors.length)
-                      lines.push(
-                        `${row.number};${csvCell(row.errors.join(" | "))}`,
-                      );
-                  cursor = page.nextCursor;
-                } while (cursor);
-                download(`errori-${job.filename}.csv`, lines.join("\r\n"));
-              }}
-            >
-              Scarica rapporto errori
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-3">
+            {["validating", "running"].includes(job.status) ? (
+              <Button type="button" onClick={() => setAuto(!auto)}>
+                {auto ? "Pausa elaborazione" : "Riprendi elaborazione"}
+              </Button>
+            ) : null}
+            {job.status === "preview" ? (
+              <Button
+                type="button"
+                className="bg-green-700"
+                disabled={job.errors > 0 || busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    setJob(
+                      await platformPost<ImportJob>(`imports/${job.id}/advance`, {
+                        action: "commit",
+                      }),
+                    );
+                    setAuto(true);
+                  } catch (e) {
+                    setError(
+                      e instanceof Error ? e.message : "Conferma non riuscita.",
+                    );
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+              >
+                Conferma importazione
+              </Button>
+            ) : null}
+            {!job.processed &&
+            job.status !== "completed" &&
+            job.status !== "cancelled" ? (
+              <Button
+                type="button"
+                className="bg-red-700"
+                disabled={busy}
+                onClick={() => {
+                  setAuto(false);
+                  void platformPost<ImportJob>(`imports/${job.id}/advance`, {
+                    action: "cancel",
+                  })
+                    .then(setJob)
+                    .catch((e) => setError(e.message));
+                }}
+              >
+                Annulla importazione
+              </Button>
+            ) : null}
+            {job.errors > 0 ? (
+              <Button
+                type="button"
+                onClick={async () => {
+                  let cursor: string | null = null;
+                  const lines = ["riga;errori"];
+                  do {
+                    const page: Page<ImportRow> = await platformGet<
+                      Page<ImportRow>
+                    >(`imports/${job.id}/rows?${params({ cursor })}`);
+                    for (const row of page.items)
+                      if (row.errors.length)
+                        lines.push(
+                          `${row.number};${csvCell(row.errors.join(" | "))}`,
+                        );
+                    cursor = page.nextCursor;
+                  } while (cursor);
+                  download(`errori-${job.filename}.csv`, lines.join("\r\n"));
+                }}
+              >
+                Scarica rapporto errori
+              </Button>
+            ) : null}
+          </div>
           {rows.data?.items.map((row) => (
             <div className="rounded border p-2 text-sm" key={row.id}>
               <strong>Riga {row.number}</strong> ·{" "}
