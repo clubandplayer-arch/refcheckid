@@ -380,7 +380,24 @@ try {
   for(const[account,club]of [['homeManager',teams[0]],['awayManager',teams[1]]]){const token=await login(account),sheet=sheets.find(row=>row.clubId===club.clubId),body=lineup(account);body.players=body.players.map((row,index)=>({...row,isGoalkeeper:index===0,isCaptain:index===3,isViceCaptain:index===2}));await api(`/match-sheets/${sheet.id}/submit`,token,body);await api(`/match-sheets/${sheet.id}/lock`,newRefereeToken,{});}
   await api('/recognitions/start',newRefereeToken,{matchId:fixture.matchId});for(const person of dataset.photoPlan)await api('/recognitions/decision',newRefereeToken,{matchId:fixture.matchId,registrationId:person.registrationId,status:'recognized',notes:'Isolated publication acceptance'});await api('/recognitions/complete',newRefereeToken,{matchId:fixture.matchId});
   const publicContext=await browser.newContext({viewport:{width:1280,height:900}}),publicPage=await publicContext.newPage();publicPage.on('pageerror',error=>browserErrors.push(error.message));await publicPage.goto(webOrigin+'/results');await publicPage.getByText(/Non ci sono campionati pubblicati/).waitFor();assert.equal(await publicPage.getByLabel('Disciplina risultati',{exact:true}).locator('option').count(),37);const sportFiltered=publicPage.waitForResponse(response=>new URL(response.url()).pathname==='/api/v1/public/competitions'&&new URL(response.url()).searchParams.get('sport')==='rugby_union');await publicPage.getByLabel('Disciplina risultati',{exact:true}).selectOption('rugby_union');assert.equal((await sportFiltered).status(),200);await publicPage.getByLabel('Disciplina risultati',{exact:true}).selectOption('');
-  await page.getByLabel('Ente',{exact:true}).selectOption(sportsOrg.id);await page.getByLabel('Struttura',{exact:true}).locator(`option[value="${province.id}"]`).waitFor({state:'attached'});await page.getByLabel('Struttura',{exact:true}).selectOption(province.id);await page.getByRole('button',{name:'Pubblicazione',exact:true}).click();
+  await page.getByLabel('Ente',{exact:true}).selectOption(sportsOrg.id);await page.getByLabel('Struttura',{exact:true}).locator(`option[value="${province.id}"]`).waitFor({state:'attached'});await page.getByLabel('Struttura',{exact:true}).selectOption(province.id);
+  await page.getByRole('button',{name:/Scegli una gara/}).click();
+  await page.getByLabel('Cerca una gara per codice').fill(fixture.externalCode);
+  await page.getByRole('button',{name:'Scegli questa gara',exact:true}).click();
+  await page.getByRole('button',{name:'Continua: invita i dirigenti',exact:true}).click();
+  assert.equal(await page.getByRole('button',{name:'Genera invito personale',exact:true}).count(),0);
+  await page.getByRole('button',{name:/Invita dirigente ospite/}).click();
+  const clubInvite=form(`Invita il referente di ${teams[1].name}`);
+  assert.equal(await clubInvite.locator('[name=clubId], [name=role]').count(),0);
+  await clubInvite.locator('[name=displayName]').fill('Referente ospite di prova');
+  const [inviteRequest]=await Promise.all([
+    page.waitForRequest(request=>request.method()==='POST'&&new URL(request.url()).pathname==='/api/v1/platform/invitations'),
+    clubInvite.getByRole('button',{name:'Genera link di accesso',exact:true}).click(),
+  ]);
+  assert.equal(inviteRequest.postDataJSON().clubId,teams[1].clubId);
+  assert.equal(inviteRequest.postDataJSON().role,'club_manager');
+  await page.getByText(/Invito generato: consegna personalmente/).waitFor();
+  await page.getByRole('button',{name:'Pubblicazione',exact:true}).click();
   const consentForm=form('Autorizzazione dell’ente sportivo');await consentForm.locator('[name=consent]').check();await consentForm.locator('[name=consentEvents]').check();await consentForm.getByRole('button',{name:'Salva autorizzazione',exact:true}).click();await page.getByText('Impostazioni salvate.',{exact:true}).waitFor();
   const adminContext=await browser.newContext({viewport:{width:1280,height:900}}),adminPage=await adminContext.newPage();adminPage.on('pageerror',error=>browserErrors.push(error.message));await adminPage.goto(webOrigin);await adminPage.getByLabel('Email o codice personale',{exact:true}).fill(adminEmail);await adminPage.getByLabel('Password',{exact:true}).fill(adminPassword);await adminPage.getByRole('button',{name:'ACCEDI',exact:true}).click();await adminPage.waitForURL(url=>url.pathname==='/admin/publication');
   await adminPage.getByRole('link',{name:'Registro enti autonomi',exact:true}).click();await adminPage.getByRole('heading',{name:'Registro degli enti autonomi',exact:true}).waitFor();await adminPage.getByRole('button',{name:'Registra ente',exact:true}).waitFor();assert.equal(await adminPage.locator('[name=kind] option[value=refereeing]').count(),1);await adminPage.goto(webOrigin+'/admin/publication');

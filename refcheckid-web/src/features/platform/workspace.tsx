@@ -158,6 +158,7 @@ export function OrganizationWorkspace() {
     session?.user.role === "admin" ||
     currentMemberships.some((m) => capabilities[m.role].includes(action));
   const rootAdmin = can("structure");
+  const guidedInvite = !!selectedFixture && ownCompetition && rootAdmin;
   const visibleTabs = tabs.filter(
     (name) =>
       name === "Struttura" ||
@@ -343,6 +344,18 @@ export function OrganizationWorkspace() {
           { tab: "Deleghe", title: "Collega l’ente arbitrale", help: "Autorizza la sezione arbitrale a designare gli arbitri per il campionato." },
         ];
   const availableSteps = setupSteps.filter((step) => offeredTabs.includes(step.tab));
+  const inviteContactFields: Field[] = [
+    { key: "displayName", label: "Nome e cognome del referente" },
+    { key: "email", label: "Email del referente", type: "email", optional: true },
+  ];
+  async function generateInvite(data: Record<string, unknown>) {
+    const result = (await change("invitations", data)) as {
+      code: string;
+      activationPath: string;
+      expiresAt: string;
+    };
+    setInvite(result);
+  }
   const compOptions = [
     ...new Map(
       [
@@ -538,11 +551,13 @@ export function OrganizationWorkspace() {
           {tab === "Operatori e inviti" ? (
             <Card className="space-y-4">
               <p className="text-sm">
-                {organization?.kind === "refereeing"
+                {guidedInvite
+                  ? "Scegli la società a cui dare accesso. Genera l’invito solo se il suo referente deve ancora attivare un account."
+                  : organization?.kind === "refereeing"
                   ? "Scegli il ruolo Arbitro e seleziona la sua anagrafica. Dopo aver generato l’invito, consegna il link all’arbitro."
                   : "Per dare accesso alle distinte, scegli Dirigente società e seleziona il club. Dopo aver generato l’invito, consegna il link al referente."}
               </p>
-              {selectedFixture && ownCompetition && rootAdmin ? (
+              {selectedFixture && guidedInvite ? (
                 <div className="flex flex-wrap gap-2">
                   {[
                     { id: selectedFixture.homeClubId, name: selectedFixture.homeName, side: "casa" },
@@ -550,7 +565,6 @@ export function OrganizationWorkspace() {
                   ].map(({ id, name, side }) => id ? (
                     <Button key={side} type="button" aria-pressed={inviteClub?.id === id} onClick={() => {
                       setInviteClub({ id, name });
-                      setInviteRole("club_manager");
                       setInvite(null);
                     }}>
                       Invita dirigente {side} · {name}
@@ -558,59 +572,66 @@ export function OrganizationWorkspace() {
                   ) : null)}
                 </div>
               ) : null}
-              <ActionForm
-                key={inviteClub?.id ?? "manual"}
-                title="Crea un invito personale"
-                button="Genera invito personale"
-                fields={[
-                  { key: "displayName", label: "Nome e cognome" },
-                  {
-                    key: "email",
-                    label:
-                      "Email federale (senza email verrà usato il codice personale)",
-                    type: "email",
-                    optional: true,
-                  },
-                  {
-                    key: "role",
-                    label: "Ruolo",
-                    value: inviteRole,
-                    onValueChange: setInviteRole,
-                    options: Object.entries(roleNames)
-                      .filter(([role]) => rootAdmin || role === "referee")
-                      .map(([id, name]) => ({ id, name })),
-                  },
-                  ...(inviteRole === "referee" ? [{
-                    key: "officialId",
-                    label: "Arbitro da invitare",
-                    remote: remote("officials"),
-                    emptyMessage: "Nessun arbitro in questa struttura. Registralo prima nella scheda Arbitri.",
-                  }] : []),
-                  ...(inviteRole === "club_manager" ? [{
-                    key: "clubId",
-                    label: "Società del dirigente",
-                    ...(inviteClub && selectedFixture
-                      ? { options: [inviteClub], value: inviteClub.id }
-                      : { remote: remote("clubs"), valueKey: "clubId" }),
-                    emptyMessage: "Nessuna società in questa struttura. Verifica di aver selezionato quella in cui hai importato le società.",
-                  }] : []),
-                  ...(inviteRole && !["referee", "club_manager"].includes(inviteRole) ? [{
-                    key: "descendants",
-                    label: "Includi sottostrutture",
-                    type: "checkbox" as const,
-                    optional: true,
-                  }] : []),
-                ]}
-                onSubmit={async (data) => {
-                  const result = (await change("invitations", data)) as {
-                    code: string;
-                    activationPath: string;
-                    expiresAt: string;
-                  };
-                  setInvite(result);
-                  if (!inviteClub) setInviteRole("");
-                }}
-              />
+              {guidedInvite ? (
+                inviteClub ? (
+                  <ActionForm
+                    key={inviteClub.id}
+                    title={`Invita il referente di ${inviteClub.name}`}
+                    button="Genera link di accesso"
+                    fields={inviteContactFields}
+                    onSubmit={(data) => generateInvite({ ...data, role: "club_manager", clubId: inviteClub.id })}
+                  />
+                ) : (
+                  <p className="rounded-lg bg-blue-50 p-3 text-sm">Seleziona casa oppure ospite per aprire il modulo di invito.</p>
+                )
+              ) : (
+                <ActionForm
+                  title="Crea un invito personale"
+                  button="Genera invito personale"
+                  fields={[
+                    { key: "displayName", label: "Nome e cognome" },
+                    {
+                      key: "email",
+                      label:
+                        "Email federale (senza email verrà usato il codice personale)",
+                      type: "email",
+                      optional: true,
+                    },
+                    {
+                      key: "role",
+                      label: "Ruolo",
+                      value: inviteRole,
+                      onValueChange: setInviteRole,
+                      options: Object.entries(roleNames)
+                        .filter(([role]) => rootAdmin || role === "referee")
+                        .map(([id, name]) => ({ id, name })),
+                    },
+                    ...(inviteRole === "referee" ? [{
+                      key: "officialId",
+                      label: "Arbitro da invitare",
+                      remote: remote("officials"),
+                      emptyMessage: "Nessun arbitro in questa struttura. Registralo prima nella scheda Arbitri.",
+                    }] : []),
+                    ...(inviteRole === "club_manager" ? [{
+                      key: "clubId",
+                      label: "Società del dirigente",
+                      remote: remote("clubs"),
+                      valueKey: "clubId",
+                      emptyMessage: "Nessuna società in questa struttura. Verifica di aver selezionato quella in cui hai importato le società.",
+                    }] : []),
+                    ...(inviteRole && !["referee", "club_manager"].includes(inviteRole) ? [{
+                      key: "descendants",
+                      label: "Includi sottostrutture",
+                      type: "checkbox" as const,
+                      optional: true,
+                    }] : []),
+                  ]}
+                  onSubmit={async (data) => {
+                    await generateInvite(data);
+                    setInviteRole("");
+                  }}
+                />
+              )}
               {invite ? (
                 <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
                   <p className="font-bold">
