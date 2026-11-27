@@ -360,7 +360,7 @@ try {
   await api('/platform/appointments',federation,{fixtureId:fixture.id,officialId:official.id,role:'principal',send:true});
   await refereePage.reload();await refereePage.getByRole('button',{name:'Accetta gara',exact:true}).click();await refereePage.getByText('Accettata',{exact:false}).waitFor();await refereePage.getByRole('link',{name:'Apri distinta e riconoscimento di questa gara',exact:true}).waitFor();await refereePage.getByRole('heading',{name:'Prossima gara',exact:true}).locator('..').getByText(teams[0].name+' - '+teams[1].name,{exact:true}).waitFor();await refereePage.screenshot({path:join(directory,'platform-referee-appointment.png'),fullPage:true});
   await refereePage.getByRole('link',{name:'Apri distinta e riconoscimento di questa gara',exact:true}).click();await refereePage.waitForURL(url=>url.pathname==='/referee/match'&&url.searchParams.get('matchId')===fixture.matchId);await refereePage.getByRole('heading',{name:'Verifica distinte',exact:true}).waitFor();
-  await page.getByRole('button',{name:'Calendario',exact:true}).click();
+  await page.getByRole('button',{name:'Calendario',exact:true}).and(page.locator(':not(aside button)')).click();
   await page.getByLabel('Cerca una gara per codice').fill(fixture.externalCode);
   await page.getByRole('button',{name:'Scegli questa gara',exact:true}).click();
   await page.getByRole('button',{name:'Apri designazioni',exact:true}).click();
